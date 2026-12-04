@@ -630,31 +630,23 @@ function App(){
               <button className="btn-xfer" onClick={()=>setXferModal(true)}>↔ Переказ</button>
             </div>
           </div>
-          {sortedBills.filter(b=>b.dueDate&&daysUntil(b.dueDate)<=7).length>0&&<div style={{marginBottom:14}}>
-            <div className="j-title">Платежі цього тижня</div>
-            {sortedBills.filter(b=>b.dueDate&&daysUntil(b.dueDate)<=7).map(b=>{const dl=billDeadline(b);return(
-              <div key={b.id} style={{background:"#1a1612",border:"1px solid #2d1f0a",borderRadius:10,padding:"10px 12px",marginBottom:6,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
-                <div style={{minWidth:0}}>
-                  <div style={{fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{b.recurring?"🔁 ":""}{b.name}</div>
-                  {dl&&<div className={"goal-dl"+(dl.late?" late":"")} style={{marginBottom:0}}>{dl.t}</div>}
-                </div>
-                <button className="goal-done-btn" style={{flexShrink:0}} onClick={()=>{setBillPay(b.id);setBillPayAmt(b.amount!=null?String(b.amount):"");setBillPayFrom("cash");}}>✓ Оплатити</button>
-              </div>
-            );})}
-          </div>}
           <div className="j-title">Банки</div>
           <button className="j-card" style={{width:"100%",marginBottom:8,borderColor:"#3d3520",display:"flex",alignItems:"center",gap:12,padding:"12px 14px",textAlign:"left"}} onClick={()=>{setJarModal("save");setJarAmt("");setJarCom("");setJarPay("cash");}}><div className="j-em">🏺</div><div style={{flex:1}}><div className="j-nm" style={{margin:0}}>Скарбничка</div><div style={{fontSize:11,color:"#6b6155"}}>цього тижня +{fmtN(wAll("save"))} zł</div></div><div className="j-am" style={{color:"#F1C40F"}}>{fmtN(saveTotal)} zł</div><span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist==="save"?null:"save");}}>📋</span></button>
           <div className="j-grid">{JARS.map(j=>{const sp=wAll(j.id);return(<button key={j.id} className="j-card" onClick={()=>{setJarModal(j.id);setJarAmt("");setJarCom("");setJarPay("cash");}}><div className="j-em">{j.emoji}</div><div className="j-nm">{j.name}</div><div className="j-am" style={{color:j.color}}>{fmtN(sp)} zł</div><span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist===j.id?null:j.id);}}>📋</span></button>);})}</div>
           {jarHist&&<div className="hist"><div className="hist-t"><span>{ALL_JARS.find(j=>j.id===jarHist)?.emoji} {ALL_JARS.find(j=>j.id===jarHist)?.name}</span><button className="cls" onClick={()=>setJarHist(null)}>✕</button></div>{jHist(jarHist).length===0?<div className="emp">Поки пусто</div>:jHist(jarHist).map(a=>(<div key={a.id} className="hist-r"><div><div className="hist-a">{a.payFrom==="cash"?"💵":"💳"} {fmtN(a.amount)} zł</div>{a.comment&&<div className="hist-c">{a.comment}</div>}<div className="hist-d">{new Date(a.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div><button className="del" onClick={()=>delAlloc(a.id)}>🗑️</button></div>))}</div>}
-          <div className="goal-title">🎯 Мої цілі{activeGoals.length>0&&` (${fmtN(totalGoalSaved)} / ${fmtN(totalGoalTarget)} zł)`}</div>
-          {activeGoals.length>1&&<div style={{background:"#1a1612",borderRadius:10,padding:"10px 14px",marginBottom:14,border:"1px solid #2d1f0a"}}>
-            <div style={{display:"flex",justifyContent:"space-between",marginBottom:6,fontSize:12}}><span style={{color:"#8a7d65"}}>Загальний прогрес</span><span style={{color:"#E67E22",fontWeight:700}}>{Math.round((totalGoalSaved/totalGoalTarget)*100)}%</span></div>
-            <div className="goal-bar" style={{marginBottom:0}}><div className="goal-fill" style={{width:Math.min((totalGoalSaved/totalGoalTarget)*100,100)+"%",backgroundColor:"#E67E22"}}/></div>
-          </div>}
-          {activeGoals.length===0&&<div className="emp">Активних цілей немає. Додай нову 👇</div>}
-          {activeGoals.map(g=>{const saved=goalSaved(g.id);const pct=Math.min((saved/g.target)*100,100);const dl=goalDeadline(g);const gAllocs=(data.goalAllocs||[]).filter(a=>a.goalId===g.id).sort((a,b)=>new Date(b.date)-new Date(a.date));return(<div key={g.id} className="goal-card"><div className="goal-header"><span className="goal-name">{g.emoji} {g.name}<button className="g-edit" onClick={()=>openGoalEdit(g)}>✏️</button></span><span className="goal-badge">{Math.round(pct)}%</span></div><div className="goal-amounts"><span className="goal-saved">{fmtN(saved)} zł</span><span className="goal-target">з {fmtN(g.target)} zł</span></div><div className="goal-bar"><div className="goal-fill" style={{width:pct+"%",backgroundColor:g.color}}/></div>{dl&&<div className={"goal-dl"+(dl.late?" late":"")}>{dl.t}</div>}<div className="goal-actions"><button className="goal-btn" onClick={()=>{setGoalModal(g.id);setGoalAmt("");setGoalPay("cash");}}>+ Поповнити</button><button className="goal-done-btn" onClick={()=>markGoalDone(g.id)}>✓ Виконано</button></div>{gAllocs.length>0&&<div style={{marginTop:8,borderTop:"1px solid #222",paddingTop:8}}>{gAllocs.slice(0,3).map(a=>(<div key={a.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 0",fontSize:12}}><span style={{color:"#8a7d65"}}>{a.payFrom==="cash"?"💵":"💳"} {fmtN(a.amount)} zł — {new Date(a.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short"})}</span><button className="del" style={{fontSize:11}} onClick={()=>delGoalAlloc(a.id)}>🗑️</button></div>))}</div>}</div>);})}
-          <div className="btn-row"><button className="btn-add" style={{color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>openGoalEdit(null)}>+ Нова ціль</button>{doneGoals.length>0&&<button className="btn-add" style={{color:"#27AE60",borderColor:"#1e3a1e"}} onClick={()=>setShowDone(!showDone)}>✓ Виконані ({doneGoals.length}) {showDone?"▲":"▼"}</button>}</div>
-          {showDone&&doneGoals.map(g=>(<div key={g.id} className="goal-card done"><div className="goal-header"><span className="goal-name">{g.emoji} {g.name}</span><span className="goal-badge done">✓ {fmtN(goalSaved(g.id))} zł</span></div><div className="goal-actions"><button className="goal-btn" onClick={()=>markGoalDone(g.id,false)}>↩ Повернути</button><button className="goal-btn" style={{color:"#8a7d65"}} onClick={()=>openGoalEdit(g)}>✏️ Змінити</button></div></div>))}
+          <div className="j-title">📜 Платежі</div>
+          {sortedBills.length===0&&<div className="emp" style={{padding:"6px 0 10px"}}>Немає запланованих платежів</div>}
+          {sortedBills.map(b=>{const dl=billDeadline(b);const jar=ALL_JARS.find(j=>j.id===b.jarId);const soon=b.dueDate&&daysUntil(b.dueDate)<=7;return(
+            <div key={b.id} style={{background:"#1a1612",border:"1px solid "+(soon?"#3d2a0e":"#222"),borderRadius:10,padding:"10px 12px",marginBottom:6,display:"flex",justifyContent:"space-between",alignItems:"center",gap:10}}>
+              <div style={{minWidth:0}}>
+                <div style={{fontSize:13,fontWeight:600,overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{b.recurring?"🔁 ":""}{b.name}<button className="g-edit" onClick={()=>openBillEdit(b)}>✏️</button></div>
+                <div style={{fontSize:11,color:"#8a7d65"}}>{b.amount!=null?fmtN(b.amount)+" zł":"сума щоразу своя"}{jar?` · ${jar.emoji} ${jar.name}`:""}</div>
+                {dl&&<div className={"goal-dl"+(dl.late?" late":"")} style={{marginBottom:0}}>{dl.t}</div>}
+              </div>
+              <button className="goal-done-btn" style={{flexShrink:0}} onClick={()=>{setBillPay(b.id);setBillPayAmt(b.amount!=null?String(b.amount):"");setBillPayFrom("cash");}}>✓ Оплатити</button>
+            </div>
+          );})}
+          <button className="btn-add" style={{width:"100%",marginBottom:14,color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>openBillEdit(null)}>+ Платіж</button>
           {data.incomes.filter(i=>{const d=new Date(i.date);return d>=wS&&d<=wE;}).length>0&&<div className="hist"><div className="hist-t">💰 Доходи тижня</div>{[...data.incomes].filter(i=>{const d=new Date(i.date);return d>=wS&&d<=wE;}).reverse().map(i=>(<div key={i.id} className="hist-r"><div><div className="hist-a">{i.type==="cash"?"💵":"💳"} +{fmtN(i.amount)} zł</div><div className="hist-d">{new Date(i.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div><button className="del" onClick={()=>delInc(i.id)}>🗑️</button></div>))}</div>}
         </>}
 
@@ -681,20 +673,16 @@ function App(){
           <button className="rbtn" onClick={resetAll}>Скинути всі дані</button>
         </>}
 
-        {tab==="bills"&&<>
-          <div className="tip">📜 Твої платежі — разові й щомісячні.</div>
-          {sortedBills.length===0&&<div className="emp">Поки немає запланованих платежів. Додай нижче 👇</div>}
-          {sortedBills.map(b=>{
-            const dl=billDeadline(b);const jar=ALL_JARS.find(j=>j.id===b.jarId);
-            return(<div key={b.id} className="goal-card">
-              <div className="goal-header"><span className="goal-name">{b.recurring?"🔁 ":""}{b.name}<button className="g-edit" onClick={()=>openBillEdit(b)}>✏️</button></span>{jar&&<span className="goal-badge">{jar.emoji} {jar.name}</span>}</div>
-              {dl&&<div className={"goal-dl"+(dl.late?" late":"")}>{dl.t}</div>}
-              <div style={{fontSize:13,color:"#8a7d65",marginBottom:b.lastPaid?4:8}}>{b.amount!=null?fmtN(b.amount)+" zł":"сума щоразу своя"}</div>
-              {b.lastPaid&&<div style={{fontSize:11,color:"#5a4d35",marginBottom:8}}>✓ востаннє {new Date(b.lastPaid).toLocaleDateString("uk-UA",{day:"numeric",month:"short"})}</div>}
-              <div className="goal-actions"><button className="goal-btn" onClick={()=>{setBillPay(b.id);setBillPayAmt(b.amount!=null?String(b.amount):"");setBillPayFrom("cash");}}>✓ Оплатити</button></div>
-            </div>);
-          })}
-          <button className="btn-add" style={{width:"100%",marginTop:8,color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>openBillEdit(null)}>+ Новий платіж</button>
+        {tab==="goals"&&<>
+          <div className="goal-title" style={{marginTop:0}}>🎯 Мої цілі{activeGoals.length>0&&` (${fmtN(totalGoalSaved)} / ${fmtN(totalGoalTarget)} zł)`}</div>
+          {activeGoals.length>1&&<div style={{background:"#1a1612",borderRadius:10,padding:"10px 14px",marginBottom:14,border:"1px solid #2d1f0a"}}>
+            <div style={{display:"flex",justifyContent:"space-between",marginBottom:6,fontSize:12}}><span style={{color:"#8a7d65"}}>Загальний прогрес</span><span style={{color:"#E67E22",fontWeight:700}}>{Math.round((totalGoalSaved/totalGoalTarget)*100)}%</span></div>
+            <div className="goal-bar" style={{marginBottom:0}}><div className="goal-fill" style={{width:Math.min((totalGoalSaved/totalGoalTarget)*100,100)+"%",backgroundColor:"#E67E22"}}/></div>
+          </div>}
+          {activeGoals.length===0&&<div className="emp">Активних цілей немає. Додай нову 👇</div>}
+          {activeGoals.map(g=>{const saved=goalSaved(g.id);const pct=Math.min((saved/g.target)*100,100);const dl=goalDeadline(g);const gAllocs=(data.goalAllocs||[]).filter(a=>a.goalId===g.id).sort((a,b)=>new Date(b.date)-new Date(a.date));return(<div key={g.id} className="goal-card"><div className="goal-header"><span className="goal-name">{g.emoji} {g.name}<button className="g-edit" onClick={()=>openGoalEdit(g)}>✏️</button></span><span className="goal-badge">{Math.round(pct)}%</span></div><div className="goal-amounts"><span className="goal-saved">{fmtN(saved)} zł</span><span className="goal-target">з {fmtN(g.target)} zł</span></div><div className="goal-bar"><div className="goal-fill" style={{width:pct+"%",backgroundColor:g.color}}/></div>{dl&&<div className={"goal-dl"+(dl.late?" late":"")}>{dl.t}</div>}<div className="goal-actions"><button className="goal-btn" onClick={()=>{setGoalModal(g.id);setGoalAmt("");setGoalPay("cash");}}>+ Поповнити</button><button className="goal-done-btn" onClick={()=>markGoalDone(g.id)}>✓ Виконано</button></div>{gAllocs.length>0&&<div style={{marginTop:8,borderTop:"1px solid #222",paddingTop:8}}>{gAllocs.slice(0,3).map(a=>(<div key={a.id} style={{display:"flex",justifyContent:"space-between",alignItems:"center",padding:"4px 0",fontSize:12}}><span style={{color:"#8a7d65"}}>{a.payFrom==="cash"?"💵":"💳"} {fmtN(a.amount)} zł — {new Date(a.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short"})}</span><button className="del" style={{fontSize:11}} onClick={()=>delGoalAlloc(a.id)}>🗑️</button></div>))}</div>}</div>);})}
+          <div className="btn-row"><button className="btn-add" style={{color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>openGoalEdit(null)}>+ Нова ціль</button>{doneGoals.length>0&&<button className="btn-add" style={{color:"#27AE60",borderColor:"#1e3a1e"}} onClick={()=>setShowDone(!showDone)}>✓ Виконані ({doneGoals.length}) {showDone?"▲":"▼"}</button>}</div>
+          {showDone&&doneGoals.map(g=>(<div key={g.id} className="goal-card done"><div className="goal-header"><span className="goal-name">{g.emoji} {g.name}</span><span className="goal-badge done">✓ {fmtN(goalSaved(g.id))} zł</span></div><div className="goal-actions"><button className="goal-btn" onClick={()=>markGoalDone(g.id,false)}>↩ Повернути</button><button className="goal-btn" style={{color:"#8a7d65"}} onClick={()=>openGoalEdit(g)}>✏️ Змінити</button></div></div>))}
         </>}
       </div>
 
@@ -740,7 +728,7 @@ function App(){
       </div></div>}
       {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r"><button className={"tbtn"+(billPayFrom==="cash"?" on":"")} onClick={()=>setBillPayFrom("cash")}>💵 Готівка ({fmtN(cashBal)})</button><button className={"tbtn"+(billPayFrom==="card"?" on":"")} onClick={()=>setBillPayFrom("card")}>💳 Карта ({fmtN(cardBal)})</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
 
-      <div className="nav">{[{id:"main",ic:"🏛️",lb:"Банки"},{id:"bills",ic:"📜",lb:"Платежі"},{id:"stats",ic:"📊",lb:"Звіт"},{id:"quests",ic:"⚔️",lb:"Квести"}].map(t=><button key={t.id} className={"nav-b"+(tab===t.id?" on":"")} onClick={()=>{setTab(t.id);setJarHist(null);setSelDay(null);setOpenCat(null);}}><div className="nav-ic">{t.ic}</div><div className="nav-lb">{t.lb}</div></button>)}</div>
+      <div className="nav">{[{id:"main",ic:"🏛️",lb:"Банки"},{id:"goals",ic:"🎯",lb:"Цілі"},{id:"stats",ic:"📊",lb:"Звіт"},{id:"quests",ic:"⚔️",lb:"Квести"}].map(t=><button key={t.id} className={"nav-b"+(tab===t.id?" on":"")} onClick={()=>{setTab(t.id);setJarHist(null);setSelDay(null);setOpenCat(null);}}><div className="nav-ic">{t.ic}</div><div className="nav-lb">{t.lb}</div></button>)}</div>
     </div>
   );
 }
