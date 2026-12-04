@@ -495,7 +495,7 @@ function App(){
     const amount=e.amount.trim()?r2(parseNum(e.amount)):null;
     const dueDate=e.dueDate||null;
     setData(p=>{const bs=p.bills||[];
-      if(e.id)return{...p,bills:bs.map(b=>b.id===e.id?{...b,name,amount,recurring:e.recurring,dueDate,jarId:e.jarId}:b)};
+      if(e.id)return{...p,bills:bs.map(b=>b.id===e.id?{...b,name,amount,recurring:e.recurring,dueDate,jarId:e.jarId,payDay:b.dueDate===dueDate?b.payDay:undefined}:b)};
       return{...p,bills:[...bs,{id:"b"+Date.now()+Math.random().toString(36).slice(2,6),name,amount,recurring:e.recurring,dueDate,jarId:e.jarId,lastPaid:null}]};});
     setBillEdit(null);showT(e.id?"✏️ Платіж оновлено":"📜 Новий платіж!");
   }
@@ -517,8 +517,13 @@ function App(){
       const allocs=[...p.allocs,{id:Date.now(),jarId:b.jarId,amount:r2(a),comment:b.name,payFrom:billPayFrom,date:d}];
       let bills;
       if(b.recurring){
-        const next=new Date();next.setDate(next.getDate()+30);
-        bills=(p.bills||[]).map(x=>x.id===b.id?{...x,lastPaid:d,dueDate:next.toISOString().split("T")[0]}:x);
+        // Наступна дата — той самий день наступного місяця (31 → останній день короткого місяця)
+        const base=b.dueDate?b.dueDate.split("-").map(Number):[now.getFullYear(),now.getMonth()+1,now.getDate()];
+        const day=b.payDay||base[2];
+        const ny=base[1]===12?base[0]+1:base[0],nm=base[1]===12?1:base[1]+1;
+        const nd=Math.min(day,new Date(ny,nm,0).getDate());
+        const due=ny+"-"+String(nm).padStart(2,"0")+"-"+String(nd).padStart(2,"0");
+        bills=(p.bills||[]).map(x=>x.id===b.id?{...x,lastPaid:d,dueDate:due,payDay:day}:x);
       }else{
         bills=(p.bills||[]).filter(x=>x.id!==b.id);
       }
