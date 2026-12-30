@@ -300,7 +300,7 @@ function r2(n){return Math.round(n*100)/100;}
 function parseNum(s){if(!s)return 0;return parseFloat(s.replace(",","."))||0;}
 function fmtN(n){return Number.isInteger(n)?n.toString():n.toFixed(2);}
 
-const EMPTY={incomes:[],allocs:[],goalAllocs:[],goals:[],xp:0,doneQ:[],transfers:[],monthQ:{},adjusts:[],customQ:[],bills:[],v2:true};
+const EMPTY={incomes:[],allocs:[],goalAllocs:[],goals:[],xp:0,doneQ:[],transfers:[],monthQ:{},adjusts:[],customQ:[],bills:[],hrn:{incomes:[],spends:[],exchanges:[]},v2:true};
 
 function App(){
   const[data,setData]=useState(null);
@@ -334,6 +334,16 @@ function App(){
   const[billPay,setBillPay]=useState(null);
   const[billPayAmt,setBillPayAmt]=useState("");
   const[billPayFrom,setBillPayFrom]=useState("cash");
+  const[hrnModal,setHrnModal]=useState(false);
+  const[hrnType,setHrnType]=useState("in");
+  const[hrnAmt,setHrnAmt]=useState("");
+  const[hrnCom,setHrnCom]=useState("");
+  const[hrnHist,setHrnHist]=useState(false);
+  const[hrnExchModal,setHrnExchModal]=useState(false);
+  const[hrnExchDir,setHrnExchDir]=useState("uah2pln");
+  const[hrnExchUah,setHrnExchUah]=useState("");
+  const[hrnExchPlnAmt,setHrnExchPlnAmt]=useState("");
+  const[hrnExchFrom,setHrnExchFrom]=useState("cash");
   const[undoN,setUndoN]=useState(0);
   const undoStack=useRef([]);
   const prevData=useRef(null);
@@ -358,6 +368,7 @@ function App(){
         if(!d.transfers)d.transfers=[];
         if(!d.monthQ)d.monthQ={};
         if(!d.bills)d.bills=[];
+        if(!d.hrn)d.hrn={incomes:[],spends:[],exchanges:[]};
         setData(d);
       }
       setLoading(false);
@@ -425,9 +436,42 @@ function App(){
   const totalCardInc=r2((data?data.incomes:[]).filter(i=>i.type==="card").reduce((s,i)=>s+i.amount,0));
   const saveTotal=r2((data?data.allocs:[]).filter(a=>a.jarId==="save").reduce((s,a)=>s+a.amount,0));
   const adjSum=(t)=>r2((data?data.adjusts||[]:[]).filter(a=>a.type===t).reduce((s,a)=>s+a.amount,0));
-  const cashBal=r2(totalCashInc-totalAllocFrom("cash")-allC2C+allCC2+adjSum("cash"));
-  const cardBal=r2(totalCardInc-totalAllocFrom("card")+allC2C-allCC2+adjSum("card"));
+  // Гривні — окрема кишеня, не змішується із zł. Обмін валют переносить гроші між нею та готівкою/карткою.
+  const hrn=data?data.hrn||{incomes:[],spends:[],exchanges:[]}:{incomes:[],spends:[],exchanges:[]};
+  const hrnExchPlnSide=(src)=>r2(hrn.exchanges.filter(e=>e.payFrom===src).reduce((s,e)=>s+(e.dir==="uah2pln"?e.plnAmount:-e.plnAmount),0));
+  const cashBal=r2(totalCashInc-totalAllocFrom("cash")-allC2C+allCC2+adjSum("cash")+hrnExchPlnSide("cash"));
+  const cardBal=r2(totalCardInc-totalAllocFrom("card")+allC2C-allCC2+adjSum("card")+hrnExchPlnSide("card"));
   const remaining=r2(cashBal+cardBal);
+  const hrnIncTotal=r2(hrn.incomes.reduce((s,i)=>s+i.amount,0));
+  const hrnSpendTotal=r2(hrn.spends.reduce((s,i)=>s+i.amount,0));
+  const hrnExchNet=r2(hrn.exchanges.reduce((s,e)=>s+(e.dir==="pln2uah"?e.uahAmount:-e.uahAmount),0));
+  const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet);
+  function hrnHistList(){
+    const items=[...hrn.incomes.map(i=>({...i,kind:"inc"})),...hrn.spends.map(i=>({...i,kind:"spend"})),...hrn.exchanges.map(i=>({...i,kind:"exch"}))];
+    return items.sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
+  }
+  function addHrnEntry(){
+    const a=parseNum(hrnAmt);if(!a||a<=0)return;
+    setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[]};const e={id:Date.now(),amount:r2(a),comment:hrnCom,date:new Date().toISOString()};
+      return hrnType==="in"?{...p,hrn:{...h,incomes:[...h.incomes,e]}}:{...p,hrn:{...h,spends:[...h.spends,e]}};});
+    setHrnAmt("");setHrnCom("");setHrnModal(false);
+    showT(hrnType==="in"?`₴ +${fmtN(r2(a))}`:`₴ -${fmtN(r2(a))}`);
+  }
+  function delHrn(kind,id){
+    setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[]};
+      if(kind==="inc")return{...p,hrn:{...h,incomes:h.incomes.filter(x=>x.id!==id)}};
+      if(kind==="spend")return{...p,hrn:{...h,spends:h.spends.filter(x=>x.id!==id)}};
+      return{...p,hrn:{...h,exchanges:h.exchanges.filter(x=>x.id!==id)}};});
+  }
+  function doHrnExchange(){
+    const uah=parseNum(hrnExchUah),pln=parseNum(hrnExchPlnAmt);
+    if(!uah||uah<=0||!pln||pln<=0)return;
+    const dir=hrnExchDir;
+    setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[]};
+      return{...p,hrn:{...h,exchanges:[...h.exchanges,{id:Date.now(),dir,uahAmount:r2(uah),plnAmount:r2(pln),payFrom:hrnExchFrom,date:new Date().toISOString()}]}};});
+    setHrnExchModal(false);setHrnExchUah("");setHrnExchPlnAmt("");
+    showT(dir==="uah2pln"?`🔄 ${fmtN(r2(uah))} ₴ → ${fmtN(r2(pln))} zł`:`🔄 ${fmtN(r2(pln))} zł → ${fmtN(r2(uah))} ₴`);
+  }
   function mInc(m){return r2((data?data.incomes:[]).filter(i=>{const d=new Date(i.date);return d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,i)=>s+i.amount,0));}
   function mAllocs(m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId!=="save"&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
   function mAllocsJar(jid,m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
@@ -635,6 +679,30 @@ function App(){
               <button className="btn-xfer" onClick={()=>setXferModal(true)}>↔ Переказ</button>
             </div>
           </div>
+          <div className="sal" style={{borderColor:"#0d2a42"}}>
+            <div className="sal-h"><span className="sal-l" style={{color:"#4FC3F7"}}>₴ Гривні</span><button className="sal-edit" onClick={()=>setHrnHist(!hrnHist)}>{hrnHist?"▲":"📋"}</button></div>
+            <div className="sal-big" style={{fontSize:30,color:hrnBal<0?"#FF6B6B":hrnBal===0?"#5a4d35":"#4FC3F7"}}>{fmtN(hrnBal)} ₴</div>
+            <div className="btn-row">
+              <button className="btn-add" style={{color:"#4FC3F7",borderColor:"#0d2a42"}} onClick={()=>{setHrnType("in");setHrnAmt("");setHrnCom("");setHrnModal(true);}}>+ Запис</button>
+              <button className="btn-xfer" onClick={()=>{setHrnExchDir("uah2pln");setHrnExchUah("");setHrnExchPlnAmt("");setHrnExchModal(true);}}>🔄 Обмін</button>
+            </div>
+            {hrnHist&&<div style={{marginTop:4}}>
+              {hrnHistList().length===0?<div className="emp">Поки пусто</div>:hrnHistList().map(it=>(
+                <div key={it.kind+it.id} className="hist-r">
+                  <div>
+                    <div className="hist-a">
+                      {it.kind==="inc"&&`₴ +${fmtN(it.amount)}`}
+                      {it.kind==="spend"&&<span style={{color:"#FF6B6B"}}>{`₴ -${fmtN(it.amount)}`}</span>}
+                      {it.kind==="exch"&&(it.dir==="uah2pln"?`🔄 ${fmtN(it.uahAmount)} ₴ → ${fmtN(it.plnAmount)} zł`:`🔄 ${fmtN(it.plnAmount)} zł → ${fmtN(it.uahAmount)} ₴`)}
+                    </div>
+                    {it.comment&&<div className="hist-c">{it.comment}</div>}
+                    <div className="hist-d">{new Date(it.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
+                  </div>
+                  <button className="del" onClick={()=>delHrn(it.kind,it.id)}>🗑️</button>
+                </div>
+              ))}
+            </div>}
+          </div>
           <div className="j-title">Банки</div>
           <button className="j-card" style={{width:"100%",marginBottom:8,borderColor:"#3d3520",display:"flex",alignItems:"center",gap:12,padding:"12px 14px",textAlign:"left"}} onClick={()=>{setJarModal("save");setJarAmt("");setJarCom("");setJarPay("cash");}}><div className="j-em">🏺</div><div style={{flex:1}}><div className="j-nm" style={{margin:0}}>Скарбничка</div><div style={{fontSize:11,color:"#6b6155"}}>цього тижня +{fmtN(wAll("save"))} zł</div></div><div className="j-am" style={{color:"#F1C40F"}}>{fmtN(saveTotal)} zł</div><span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist==="save"?null:"save");}}>📋</span></button>
           <div className="j-grid">{JARS.map(j=>{const sp=wAll(j.id);return(<button key={j.id} className="j-card" onClick={()=>{setJarModal(j.id);setJarAmt("");setJarCom("");setJarPay("cash");}}><div className="j-em">{j.emoji}</div><div className="j-nm">{j.name}</div><div className="j-am" style={{color:j.color}}>{fmtN(sp)} zł</div><span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist===j.id?null:j.id);}}>📋</span></button>);})}</div>
@@ -732,6 +800,25 @@ function App(){
         {billEdit.id&&<button className="btn-del" onClick={()=>deleteBill(billEdit.id)}>🗑️ Видалити платіж</button>}
       </div></div>}
       {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r"><button className={"tbtn"+(billPayFrom==="cash"?" on":"")} onClick={()=>setBillPayFrom("cash")}>💵 Готівка ({fmtN(cashBal)})</button><button className={"tbtn"+(billPayFrom==="card"?" on":"")} onClick={()=>setBillPayFrom("card")}>💳 Карта ({fmtN(cardBal)})</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
+      {hrnModal&&<div className="modal" onClick={()=>setHrnModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
+        <div className="modal-t">₴ Гривні</div>
+        <div className="tbtn-r"><button className={"tbtn"+(hrnType==="in"?" on":"")} onClick={()=>setHrnType("in")}>+ Дохід</button><button className={"tbtn"+(hrnType==="out"?" on":"")} onClick={()=>setHrnType("out")}>− Витрата</button></div>
+        <input type="text" inputMode="decimal" placeholder="Сума, ₴" value={hrnAmt} onChange={e=>setHrnAmt(e.target.value)} className="modal-i" autoFocus/>
+        <input type="text" placeholder="Коментар (необовʼязково)" value={hrnCom} onChange={e=>setHrnCom(e.target.value)} className="modal-i2"/>
+        <button className="modal-s" onClick={addHrnEntry} disabled={!hrnAmt}>{hrnType==="in"?"+ Додати дохід":"− Записати витрату"}</button>
+      </div></div>}
+      {hrnExchModal&&<div className="modal" onClick={()=>setHrnExchModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
+        <div className="modal-t">🔄 Обмін валют</div>
+        <div className="tbtn-r"><button className={"tbtn"+(hrnExchDir==="uah2pln"?" on":"")} onClick={()=>setHrnExchDir("uah2pln")}>₴ → zł</button><button className={"tbtn"+(hrnExchDir==="pln2uah"?" on":"")} onClick={()=>setHrnExchDir("pln2uah")}>zł → ₴</button></div>
+        <div className="lbl">{hrnExchDir==="uah2pln"?"Скільки гривень віддав":"Скільки злотих віддав"}</div>
+        <input type="text" inputMode="decimal" placeholder={hrnExchDir==="uah2pln"?"Сума, ₴":"Сума, zł"} value={hrnExchDir==="uah2pln"?hrnExchUah:hrnExchPlnAmt} onChange={e=>hrnExchDir==="uah2pln"?setHrnExchUah(e.target.value):setHrnExchPlnAmt(e.target.value)} className="modal-i" autoFocus/>
+        <div className="lbl">{hrnExchDir==="uah2pln"?"Скільки злотих отримав":"Скільки гривень отримав"}</div>
+        <input type="text" inputMode="decimal" placeholder={hrnExchDir==="uah2pln"?"Сума, zł":"Сума, ₴"} value={hrnExchDir==="uah2pln"?hrnExchPlnAmt:hrnExchUah} onChange={e=>hrnExchDir==="uah2pln"?setHrnExchPlnAmt(e.target.value):setHrnExchUah(e.target.value)} className="modal-i2"/>
+        <div className="pay-label">{hrnExchDir==="uah2pln"?"Куди зарахувати злоті?":"Звідки взяти злоті?"}</div>
+        <div className="tbtn-r"><button className={"tbtn"+(hrnExchFrom==="cash"?" on":"")} onClick={()=>setHrnExchFrom("cash")}>💵 Готівка</button><button className={"tbtn"+(hrnExchFrom==="card"?" on":"")} onClick={()=>setHrnExchFrom("card")}>💳 Карта</button></div>
+        {parseNum(hrnExchUah)>0&&parseNum(hrnExchPlnAmt)>0&&<div style={{textAlign:"center",fontSize:11,color:"#5a4d35",margin:"-4px 0 12px"}}>Курс: 1 ₴ ≈ {(parseNum(hrnExchPlnAmt)/parseNum(hrnExchUah)).toFixed(4)} zł</div>}
+        <button className="modal-s" onClick={doHrnExchange} disabled={!(parseNum(hrnExchUah)>0)||!(parseNum(hrnExchPlnAmt)>0)}>Обміняти</button>
+      </div></div>}
 
       <div className="nav">{[{id:"main",ic:"🏛️",lb:"Банки"},{id:"goals",ic:"🎯",lb:"Цілі"},{id:"stats",ic:"📊",lb:"Звіт"},{id:"quests",ic:"⚔️",lb:"Квести"}].map(t=><button key={t.id} className={"nav-b"+(tab===t.id?" on":"")} onClick={()=>{setTab(t.id);setJarHist(null);setSelDay(null);setOpenCat(null);}}><div className="nav-ic">{t.ic}</div><div className="nav-lb">{t.lb}</div></button>)}</div>
     </div>
