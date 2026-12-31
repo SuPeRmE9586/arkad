@@ -90,6 +90,11 @@ body{background:#15110A;color:#E8DCC4;font-family:'IBM Plex Sans',system-ui,-app
 .tbtn-r{display:flex;gap:8px;margin-bottom:16px}
 .tbtn{flex:1;padding:10px;font-size:14px;font-weight:600;background:#15110A;color:#9c8d70;border:1px solid #352a18;border-radius:8px;cursor:pointer;font-family:inherit}
 .tbtn.on{background:#352a18;color:#C8972B;border-color:#C8972B}
+.pay-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+.pay-opt{display:flex;flex-direction:column;align-items:center;gap:3px;padding:10px 6px;background:#15110A;color:#9c8d70;border:1px solid #352a18;border-radius:10px;cursor:pointer;font-family:inherit}
+.po-ic{font-size:19px}
+.po-nm{font-size:13px;font-weight:700;color:#E8DCC4}
+.po-am{font-size:11px;color:#9c8d70}
 .qk-r{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
 .qk{padding:6px 12px;font-size:13px;background:#352a18;color:#9c8d70;border:none;border-radius:16px;cursor:pointer}
 .nav{position:fixed;bottom:0;left:50%;transform:translateX(-50%);width:100%;max-width:440px;display:flex;background:#1b150e;border-top:1px solid #352a18;z-index:100;padding-bottom:env(safe-area-inset-bottom)}
@@ -371,7 +376,6 @@ function App(){
   const[hrnExchFrom,setHrnExchFrom]=useState("cash");
   const[creditModal,setCreditModal]=useState(false);
   const[creditAmt,setCreditAmt]=useState("");
-  const[creditHist,setCreditHist]=useState(false);
   const[undoN,setUndoN]=useState(0);
   const undoStack=useRef([]);
   const prevData=useRef(null);
@@ -490,7 +494,7 @@ function App(){
   const hrnCreditRepayTotal=r2(hrnCreditRepays.reduce((s,c)=>s+(c.amount||0),0));
   const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet-totalAllocFrom("hrn")-hrnCreditRepayTotal);
   function hrnHistList(){
-    const items=[...hrn.incomes.map(i=>({...i,kind:"inc"})),...hrn.spends.map(i=>({...i,kind:"spend"})),...hrn.exchanges.map(i=>({...i,kind:"exch"}))];
+    const items=[...hrn.incomes.map(i=>({...i,kind:"inc"})),...hrn.spends.map(i=>({...i,kind:"spend"})),...hrn.exchanges.map(i=>({...i,kind:"exch"})),...hrnCreditRepays.map(c=>({...c,kind:"credit"}))];
     return items.sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
   }
   function addHrnEntry(){
@@ -565,6 +569,20 @@ function App(){
 
   function addIncome(){const a=parseNum(incAmt);if(!a||a<=0)return;const nx=doXP(15);setData(p=>({...p,incomes:[...p.incomes,{id:Date.now(),amount:r2(a),type:incType,date:new Date().toISOString()}],xp:nx}));setIncAmt("");setIncModal(false);showT("💵 +"+fmtN(r2(a))+" zł");}
   const balFor=(pf)=>pf==="cash"?cashBal:pf==="card"?cardBal:pf==="hrncr"?r2(-hrnCreditOwed):hrnBal;
+  // Єдиний вигляд вибору "чим платиш" — готівка/картка/гривня/кредит одним стилем, сіткою 2×2.
+  function payGrid(value,onChange){
+    const opts=[
+      {id:"cash",ic:"💵",nm:"Готівка",sub:`${fmtN(cashBal)} zł`,ac:"#C8972B"},
+      {id:"card",ic:"💳",nm:"Картка",sub:`${fmtN(cardBal)} zł`,ac:"#C8972B"},
+      {id:"hrn",ic:"₴",nm:"Гривня",sub:`${fmtN(hrnBal)} ₴`,ac:"#6E93D1"},
+      {id:"hrncr",ic:"🏦",nm:"Кредит",sub:hrnCreditOwed>0?`-${fmtN(hrnCreditOwed)} ₴`:"0 ₴",ac:"#E67E22"},
+    ];
+    return(<div className="pay-grid">{opts.map(o=>{const on=value===o.id;return(
+      <button key={o.id} type="button" className={"pay-opt"+(on?" on":"")} style={on?{borderColor:o.ac,background:o.ac+"1f"}:undefined} onClick={()=>onChange(o.id)}>
+        <span className="po-ic">{o.ic}</span><span className="po-nm">{o.nm}</span><span className="po-am" style={on?{color:o.ac}:undefined}>{o.sub}</span>
+      </button>
+    );})}</div>);
+  }
   function allocate(){const a=parseNum(jarAmt);if(!a||a<=0||!jarModal)return;const minus=a>balFor(jarPay);const nx=doXP(10);setData(p=>({...p,allocs:[...p.allocs,{id:Date.now(),jarId:jarModal,amount:r2(a),comment:jarCom,payFrom:jarPay,date:new Date().toISOString()}],xp:nx}));setJarAmt("");setJarCom("");setJarModal(null);showT(minus?"✓ Записано (у мінус)":"✓ В банку!");}
   function allocateGoal(){const a=parseNum(goalAmt);if(!a||a<=0||!goalModal)return;const minus=a>balFor(goalPay);const nx=doXP(15);setData(p=>({...p,goalAllocs:[...(p.goalAllocs||[]),{id:Date.now(),goalId:goalModal,amount:r2(a),payFrom:goalPay,date:new Date().toISOString()}],xp:nx}));setGoalAmt("");setGoalModal(null);showT(minus?"🎯 В ціль (у мінус)":"🎯 В ціль!");}
   function markGoalDone(gid,done=true){setData(p=>({...p,goals:p.goals.map(g=>g.id===gid?{...g,done}:g)}));showT(done?"✅ Ціль виконана!":"↩ Ціль знову активна");}
@@ -742,7 +760,12 @@ function App(){
           <div className="sal" style={{borderColor:"#2c4875"}}>
             <div className="sal-h"><span className="sal-l" style={{color:"#6E93D1"}}>₴ Гривні</span><button className="sal-edit" onClick={()=>setHrnHist(!hrnHist)}>{hrnHist?"▲":"📋"}</button></div>
             <div className="sal-big" style={{fontSize:30,color:hrnBal<0?"#F0825C":hrnBal===0?"#9c8d70":"#6E93D1"}}>{fmtN(hrnBal)} ₴</div>
-            <div className="btn-row">
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,padding:"8px 10px",background:"rgba(230,126,34,.08)",borderRadius:10,border:"1px solid #3d2a0e"}}>
+              <span style={{fontSize:13,color:"#E67E22",fontWeight:700}}>🏦 Кредит{hrnCreditOwed>0?`: -${fmtN(hrnCreditOwed)} ₴`:": 0 ₴"}</span>
+              <button style={{background:"#7FAE92",color:"#15110A",border:"none",borderRadius:14,padding:"5px 12px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}} onClick={()=>{setCreditAmt("");setCreditModal(true);}}>Погасити</button>
+            </div>
+            {hrnCreditInterestTotal>0&&<div style={{textAlign:"center",fontSize:11,color:"#9c8d70",marginTop:4}}>з них відсотками переплачено: {fmtN(hrnCreditInterestTotal)} ₴</div>}
+            <div className="btn-row" style={{marginTop:10}}>
               <button className="btn-add" style={{color:"#6E93D1",borderColor:"#2c4875",width:"100%"}} onClick={()=>{setHrnType("in");setHrnAmt("");setHrnCom("");setHrnModal(true);}}>+ Запис</button>
             </div>
             {hrnHist&&<div style={{marginTop:4}}>
@@ -753,31 +776,13 @@ function App(){
                       {it.kind==="inc"&&`₴ +${fmtN(it.amount)}`}
                       {it.kind==="spend"&&<span style={{color:"#F0825C"}}>{`₴ -${fmtN(it.amount)}`}</span>}
                       {it.kind==="exch"&&(it.dir==="uah2pln"?`🔄 ${fmtN(it.uahAmount)} ₴ → ${fmtN(it.plnAmount)} zł`:`🔄 ${fmtN(it.plnAmount)} zł → ${fmtN(it.uahAmount)} ₴`)}
+                      {it.kind==="credit"&&<span style={{color:"#E67E22"}}>{`🏦 -${fmtN(it.amount)} ₴ (погашення кредиту)`}</span>}
                     </div>
                     {it.comment&&<div className="hist-c">{it.comment}</div>}
+                    {it.kind==="credit"&&it.interest>0&&<div className="hist-c">з них {fmtN(it.interest)} ₴ — відсотки</div>}
                     <div className="hist-d">{new Date(it.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
                   </div>
-                  <button className="del" onClick={()=>delHrn(it.kind,it.id)}>🗑️</button>
-                </div>
-              ))}
-            </div>}
-          </div>
-          <div className="sal" style={{borderColor:"#3d2a0e"}}>
-            <div className="sal-h"><span className="sal-l" style={{color:"#E67E22"}}>🏦 Кредитний ліміт</span><button className="sal-edit" onClick={()=>setCreditHist(!creditHist)}>{creditHist?"▲":"📋"}</button></div>
-            <div className="sal-big" style={{fontSize:26,color:hrnCreditOwed>0?"#E67E22":"#9c8d70"}}>{hrnCreditOwed>0?`Винен ${fmtN(hrnCreditOwed)} ₴`:"0 ₴"}</div>
-            {hrnCreditInterestTotal>0&&<div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginTop:2}}>з них відсотками переплачено: {fmtN(hrnCreditInterestTotal)} ₴</div>}
-            <div className="btn-row">
-              <button className="btn-add" style={{color:"#7FAE92",borderColor:"#2f5c48",width:"100%"}} onClick={()=>{setCreditAmt("");setCreditModal(true);}}>✓ Погасити</button>
-            </div>
-            {creditHist&&<div style={{marginTop:4}}>
-              {hrnCreditRepays.length===0?<div className="emp">Поки пусто</div>:[...hrnCreditRepays].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(c=>(
-                <div key={c.id} className="hist-r">
-                  <div>
-                    <div className="hist-a"><span style={{color:"#7FAE92"}}>{`− ${fmtN(c.amount)} ₴ (погашено)`}</span></div>
-                    {c.interest>0&&<div className="hist-c">з них {fmtN(c.interest)} ₴ — відсотки</div>}
-                    <div className="hist-d">{new Date(c.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
-                  </div>
-                  <button className="del" onClick={()=>delCreditRepay(c.id)}>🗑️</button>
+                  <button className="del" onClick={()=>it.kind==="credit"?delCreditRepay(it.id):delHrn(it.kind,it.id)}>🗑️</button>
                 </div>
               ))}
             </div>}
@@ -864,8 +869,8 @@ function App(){
       </div></div>}
       {pinModal&&<div className="modal" onClick={()=>setPinModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">🔒 PIN для збереження</div><div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginBottom:12}}>Вводиться один раз на цьому пристрої</div><input type="password" placeholder="PIN" value={pinInput} onChange={e=>setPinInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")submitPin();}} className="modal-i" autoFocus/><button className="modal-s" onClick={submitPin} disabled={!pinInput.trim()}>Зберегти</button></div></div>}
       {incModal&&<div className="modal" onClick={()=>setIncModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">Додати дохід</div><div className="tbtn-r">{[{id:"cash",l:"💵 Готівка"},{id:"card",l:"💳 Карта"}].map(t=><button key={t.id} className={"tbtn"+(incType===t.id?" on":"")} onClick={()=>setIncType(t.id)}>{t.l}</button>)}</div><input type="text" inputMode="decimal" placeholder="Сума" value={incAmt} onChange={e=>setIncAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,500,1000,1300,1500].map(a=><button key={a} className="qk" onClick={()=>setIncAmt(String(a))}>{a}</button>)}</div><button className="modal-s" onClick={addIncome} disabled={!incAmt}>Додати</button></div></div>}
-      {jarModal&&<div className="modal" onClick={()=>setJarModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div style={{fontSize:36,textAlign:"center"}}>{ALL_JARS.find(j=>j.id===jarModal)?.emoji}</div><div className="modal-t">{ALL_JARS.find(j=>j.id===jarModal)?.name}</div>{jarModal==="couple"&&<input type="text" placeholder="На що? Продукти, заклад, таксі…" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2" autoFocus/>}<div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(jarPay==="cash"?" on":"")} onClick={()=>setJarPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(jarPay==="card"?" on":"")} onClick={()=>setJarPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(jarPay==="hrn"?" on":"")} onClick={()=>setJarPay("hrn")}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(jarPay==="hrncr"?" on":"")} onClick={()=>setJarPay("hrncr")}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={jarAmt} onChange={e=>setJarAmt(e.target.value)} className="modal-i" autoFocus={jarModal!=="couple"}/><div className="qk-r">{[10,20,50,100,200,500].map(a=><button key={a} className="qk" onClick={()=>setJarAmt(String(a))}>{a}</button>)}</div>{jarModal!=="couple"&&<input type="text" placeholder="Коментар" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2"/>}<button className="modal-s" onClick={allocate} disabled={!jarAmt}>{jarModal==="save"?"🏺 Відкласти":"В банку"}</button></div></div>}
-      {goalModal&&<div className="modal" onClick={()=>setGoalModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const g=goals.find(x=>x.id===goalModal);return(<><div style={{fontSize:36,textAlign:"center"}}>{g?.emoji}</div><div className="modal-t">{g?.name}</div><div style={{textAlign:"center",fontSize:13,color:"#9c8d70",marginBottom:12}}>{fmtN(goalSaved(goalModal))} / {g?.target} zł{goalSavedUah(goalModal)>0&&` +${fmtN(goalSavedUah(goalModal))}₴`}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(goalPay==="cash"?" on":"")} onClick={()=>setGoalPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(goalPay==="card"?" on":"")} onClick={()=>setGoalPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(goalPay==="hrn"?" on":"")} onClick={()=>setGoalPay("hrn")}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(goalPay==="hrncr"?" on":"")} onClick={()=>setGoalPay("hrncr")}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={goalAmt} onChange={e=>setGoalAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,400,g?.target].filter(Boolean).map(a=><button key={a} className="qk" onClick={()=>setGoalAmt(String(a))}>{a}</button>)}</div><button className="modal-s orange" onClick={allocateGoal} disabled={!goalAmt}>🎯 Поповнити ціль</button></>);})()}</div></div>}
+      {jarModal&&<div className="modal" onClick={()=>setJarModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div style={{fontSize:36,textAlign:"center"}}>{ALL_JARS.find(j=>j.id===jarModal)?.emoji}</div><div className="modal-t">{ALL_JARS.find(j=>j.id===jarModal)?.name}</div>{jarModal==="couple"&&<input type="text" placeholder="На що? Продукти, заклад, таксі…" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2" autoFocus/>}<div className="pay-label">Чим платиш?</div>{payGrid(jarPay,setJarPay)}<input type="text" inputMode="decimal" placeholder="Сума" value={jarAmt} onChange={e=>setJarAmt(e.target.value)} className="modal-i" autoFocus={jarModal!=="couple"}/><div className="qk-r">{[10,20,50,100,200,500].map(a=><button key={a} className="qk" onClick={()=>setJarAmt(String(a))}>{a}</button>)}</div>{jarModal!=="couple"&&<input type="text" placeholder="Коментар" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2"/>}<button className="modal-s" onClick={allocate} disabled={!jarAmt}>{jarModal==="save"?"🏺 Відкласти":"В банку"}</button></div></div>}
+      {goalModal&&<div className="modal" onClick={()=>setGoalModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const g=goals.find(x=>x.id===goalModal);return(<><div style={{fontSize:36,textAlign:"center"}}>{g?.emoji}</div><div className="modal-t">{g?.name}</div><div style={{textAlign:"center",fontSize:13,color:"#9c8d70",marginBottom:12}}>{fmtN(goalSaved(goalModal))} / {g?.target} zł{goalSavedUah(goalModal)>0&&` +${fmtN(goalSavedUah(goalModal))}₴`}</div><div className="pay-label">Чим платиш?</div>{payGrid(goalPay,setGoalPay)}<input type="text" inputMode="decimal" placeholder="Сума" value={goalAmt} onChange={e=>setGoalAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,400,g?.target].filter(Boolean).map(a=><button key={a} className="qk" onClick={()=>setGoalAmt(String(a))}>{a}</button>)}</div><button className="modal-s orange" onClick={allocateGoal} disabled={!goalAmt}>🎯 Поповнити ціль</button></>);})()}</div></div>}
       {xferModal&&<div className="modal" onClick={()=>setXferModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">Переказ</div>
         <div className="tbtn-r"><button className={"tbtn"+(xferDir==="cash2card"?" on":"")} onClick={()=>setXferDir("cash2card")}>💵→💳</button><button className={"tbtn"+(xferDir==="card2cash"?" on":"")} onClick={()=>setXferDir("card2cash")}>💳→💵</button><button className={"tbtn"+(xferDir==="hrn"?" on":"")} onClick={()=>setXferDir("hrn")}>zł→₴</button></div>
         {xferDir==="hrn"?<>
@@ -895,7 +900,7 @@ function App(){
         <button className="modal-s orange" onClick={saveBill} disabled={!billEdit.name.trim()}>{billEdit.id?"Зберегти":"📜 Додати платіж"}</button>
         {billEdit.id&&<button className="btn-del" onClick={()=>deleteBill(billEdit.id)}>🗑️ Видалити платіж</button>}
       </div></div>}
-      {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(billPayFrom==="cash"?" on":"")} onClick={()=>setBillPayFrom("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(billPayFrom==="card"?" on":"")} onClick={()=>setBillPayFrom("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(billPayFrom==="hrn"?" on":"")} onClick={()=>{setBillPayFrom("hrn");setBillPayAmt("");}}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(billPayFrom==="hrncr"?" on":"")} onClick={()=>{setBillPayFrom("hrncr");setBillPayAmt("");}}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder={"Сума, "+curUnit(billPayFrom)} value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
+      {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div>{payGrid(billPayFrom,v=>{setBillPayFrom(v);if(v==="hrn"||v==="hrncr")setBillPayAmt("");})}<input type="text" inputMode="decimal" placeholder={"Сума, "+curUnit(billPayFrom)} value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
       {hrnModal&&<div className="modal" onClick={()=>setHrnModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
         <div className="modal-t">₴ Гривні</div>
         <div className="tbtn-r"><button className={"tbtn"+(hrnType==="in"?" on":"")} onClick={()=>setHrnType("in")}>+ Дохід</button><button className={"tbtn"+(hrnType==="out"?" on":"")} onClick={()=>setHrnType("out")}>− Витрата</button></div>
