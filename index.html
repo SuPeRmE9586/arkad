@@ -292,8 +292,9 @@ function monthQuests(data,y,m,now){
   };
   const man=MANUAL_QUESTS[(y*12+m)%MANUAL_QUESTS.length];
   const claimed=(data.monthQ&&data.monthQ[monthKey(y,m)])||[];
-  // Вбудовані квести з урахуванням твоїх змін (назва, опис, XP, число, приховано)
-  const withCfg=q=>{const c=cfg[q.id]||{};return{...q,title:c.title||q.title,desc:c.desc||q.desc,xp:c.xp!=null?c.xp:q.xp,hidden:!!c.hidden,builtin:true};};
+  // Вбудовані квести з урахуванням твоїх змін (назва, опис, XP, число, приховано).
+  // За замовчуванням приховані — лишаються тільки свої квести, поки хтось явно не поверне (restoreQuests).
+  const withCfg=q=>{const c=cfg[q.id]||{};return{...q,title:c.title||q.title,desc:c.desc||q.desc,xp:c.xp!=null?c.xp:q.xp,hidden:c.hidden===false?false:true,builtin:true};};
   const autoQ=MONTH_QUESTS.map(q=>{const v=V(q.id);return withCfg({id:q.id,xp:q.xp,src:q.src,val:q.val!=null?v:undefined,valLabel:q.valLabel,title:q.t(v),desc:q.d(v),auto:true,...res[q.id]});});
   const list=[...autoQ,withCfg({...man,auto:false,done:claimed.includes(man.id),prog:"Відміть сам, коли виконаєш"})].map(q=>({...q,claimed:claimed.includes(q.id)}));
   // Власні квести: щомісячні повторюються, разові висять до виконання
