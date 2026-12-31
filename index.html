@@ -326,7 +326,7 @@ function fmtN(n){return Number.isInteger(n)?n.toString():n.toFixed(2);}
 function curIcon(pf){return pf==="cash"?"💵":pf==="card"?"💳":"₴";}
 function curUnit(pf){return pf==="hrn"?"₴":"zł";}
 
-const EMPTY={incomes:[],allocs:[],goalAllocs:[],goals:[],xp:0,doneQ:[],transfers:[],monthQ:{},adjusts:[],customQ:[],bills:[],hrn:{incomes:[],spends:[],exchanges:[]},v2:true};
+const EMPTY={incomes:[],allocs:[],goalAllocs:[],goals:[],xp:0,doneQ:[],transfers:[],monthQ:{},adjusts:[],customQ:[],bills:[],hrn:{incomes:[],spends:[],exchanges:[],credit:[]},v2:true};
 
 function App(){
   const[data,setData]=useState(null);
@@ -368,6 +368,9 @@ function App(){
   const[hrnExchUah,setHrnExchUah]=useState("");
   const[hrnExchPlnAmt,setHrnExchPlnAmt]=useState("");
   const[hrnExchFrom,setHrnExchFrom]=useState("cash");
+  const[creditModal,setCreditModal]=useState(null);
+  const[creditAmt,setCreditAmt]=useState("");
+  const[creditHist,setCreditHist]=useState(false);
   const[undoN,setUndoN]=useState(0);
   const undoStack=useRef([]);
   const prevData=useRef(null);
@@ -392,7 +395,8 @@ function App(){
         if(!d.transfers)d.transfers=[];
         if(!d.monthQ)d.monthQ={};
         if(!d.bills)d.bills=[];
-        if(!d.hrn)d.hrn={incomes:[],spends:[],exchanges:[]};
+        if(!d.hrn)d.hrn={incomes:[],spends:[],exchanges:[],credit:[]};
+        if(!d.hrn.credit)d.hrn.credit=[];
         setData(d);
       }
       setLoading(false);
@@ -464,7 +468,7 @@ function App(){
   const adjSum=(t)=>r2((data?data.adjusts||[]:[]).filter(a=>a.type===t).reduce((s,a)=>s+a.amount,0));
   // Гривня — та сама валюта, що й zł, просто окрема "кишеня" замість готівки/картки: payFrom==="hrn"
   // на звичайних записах (банки/рахунки/цілі) рахується в гривнях, без конвертації.
-  const hrn=data?data.hrn||{incomes:[],spends:[],exchanges:[]}:{incomes:[],spends:[],exchanges:[]};
+  const hrn=data?data.hrn||{incomes:[],spends:[],exchanges:[],credit:[]}:{incomes:[],spends:[],exchanges:[],credit:[]};
   const hrnExchPlnSide=(src)=>r2(hrn.exchanges.filter(e=>e.payFrom===src).reduce((s,e)=>s+(e.dir==="uah2pln"?e.plnAmount:-e.plnAmount),0));
   const cashBal=r2(totalCashInc-totalAllocFrom("cash")-allC2C+allCC2+adjSum("cash")+hrnExchPlnSide("cash"));
   const cardBal=r2(totalCardInc-totalAllocFrom("card")+allC2C-allCC2+adjSum("card")+hrnExchPlnSide("card"));
@@ -472,7 +476,12 @@ function App(){
   const hrnIncTotal=r2(hrn.incomes.reduce((s,i)=>s+i.amount,0));
   const hrnSpendTotal=r2(hrn.spends.reduce((s,i)=>s+i.amount,0));
   const hrnExchNet=r2(hrn.exchanges.reduce((s,e)=>s+(e.dir==="pln2uah"?e.uahAmount:-e.uahAmount),0));
-  const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet-totalAllocFrom("hrn"));
+  // Кредитний ліміт: окремий "винен" лічильник. "Взяти" додає гроші у власні гривні й у борг,
+  // "Погасити" забирає з власних гривень і зменшує борг — цифри рухаються в парі.
+  const hrnCredit=hrn.credit||[];
+  const hrnCreditNet=r2(hrnCredit.reduce((s,c)=>s+(c.type==="draw"?c.amount:-c.amount),0));
+  const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet-totalAllocFrom("hrn")+hrnCreditNet);
+  const hrnCreditOwed=hrnCreditNet;
   function hrnHistList(){
     const items=[...hrn.incomes.map(i=>({...i,kind:"inc"})),...hrn.spends.map(i=>({...i,kind:"spend"})),...hrn.exchanges.map(i=>({...i,kind:"exch"}))];
     return items.sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
@@ -489,6 +498,18 @@ function App(){
       if(kind==="inc")return{...p,hrn:{...h,incomes:h.incomes.filter(x=>x.id!==id)}};
       if(kind==="spend")return{...p,hrn:{...h,spends:h.spends.filter(x=>x.id!==id)}};
       return{...p,hrn:{...h,exchanges:h.exchanges.filter(x=>x.id!==id)}};});
+  }
+  function addCredit(){
+    const a=parseNum(creditAmt);if(!a||a<=0||!creditModal)return;
+    const type=creditModal;
+    setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[],credit:[]};const c=h.credit||[];
+      return{...p,hrn:{...h,credit:[...c,{id:Date.now(),type,amount:r2(a),date:new Date().toISOString()}]}};});
+    setCreditAmt("");setCreditModal(null);
+    showT(type==="draw"?`💳 Взято ${fmtN(r2(a))} ₴ з кредиту`:`✓ Погашено ${fmtN(r2(a))} ₴`);
+  }
+  function delCredit(id){
+    setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[],credit:[]};
+      return{...p,hrn:{...h,credit:(h.credit||[]).filter(x=>x.id!==id)}};});
   }
   function doHrnExchange(){
     const uah=parseNum(hrnExchUah),pln=parseNum(hrnExchPlnAmt);
@@ -733,6 +754,25 @@ function App(){
               ))}
             </div>}
           </div>
+          <div className="sal" style={{borderColor:"#3d2a0e"}}>
+            <div className="sal-h"><span className="sal-l" style={{color:"#E67E22"}}>Кредитний ліміт</span><button className="sal-edit" onClick={()=>setCreditHist(!creditHist)}>{creditHist?"▲":"📋"}</button></div>
+            <div className="sal-big" style={{fontSize:26,color:hrnCreditOwed>0?"#E67E22":"#9c8d70"}}>{hrnCreditOwed>0?`Винен ${fmtN(hrnCreditOwed)} ₴`:"0 ₴"}</div>
+            <div className="btn-row">
+              <button className="btn-add" style={{color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>{setCreditModal("draw");setCreditAmt("");}}>+ Взяти</button>
+              <button className="btn-xfer" style={{color:"#7FAE92",borderColor:"#2f5c48"}} onClick={()=>{setCreditModal("repay");setCreditAmt("");}}>✓ Погасити</button>
+            </div>
+            {creditHist&&<div style={{marginTop:4}}>
+              {hrnCredit.length===0?<div className="emp">Поки пусто</div>:[...hrnCredit].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(c=>(
+                <div key={c.id} className="hist-r">
+                  <div>
+                    <div className="hist-a">{c.type==="draw"?<span style={{color:"#E67E22"}}>{`+${fmtN(c.amount)} ₴ (взято)`}</span>:<span style={{color:"#7FAE92"}}>{`-${fmtN(c.amount)} ₴ (погашено)`}</span>}</div>
+                    <div className="hist-d">{new Date(c.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
+                  </div>
+                  <button className="del" onClick={()=>delCredit(c.id)}>🗑️</button>
+                </div>
+              ))}
+            </div>}
+          </div>
           <div className="j-title">Банки</div>
           <button className="j-card" style={{width:"100%",marginBottom:8,borderColor:"#4a3c22",display:"flex",alignItems:"center",gap:12,padding:"12px 14px",textAlign:"left"}} onClick={()=>{setJarModal("save");setJarAmt("");setJarCom("");setJarPay("cash");}}><Amphora color={SAVE_JAR.color} pct={Math.min(wAll("save")/300,1)} size={30}/><div style={{flex:1}}><div className="j-nm" style={{margin:0}}>Скарбничка</div><div style={{fontSize:11,color:"#9c8d70"}}>цього тижня +{fmtN(wAll("save"))} zł{wAllUah("save")>0&&` · +${fmtN(wAllUah("save"))} ₴`}</div></div><div style={{textAlign:"right"}}><div className="j-am" style={{color:"#C8972B",fontSize:17}}>{fmtN(saveTotal)} zł</div>{saveTotalUah>0&&<div className="j-am" style={{color:"#6E93D1",fontSize:15}}>{fmtN(saveTotalUah)} ₴</div>}</div><span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist==="save"?null:"save");}}>📋</span></button>
           <div className="j-grid">{JARS.map(j=>{const sp=wAll(j.id);const spU=wAllUah(j.id);return(<button key={j.id} className="j-card" onClick={()=>{setJarModal(j.id);setJarAmt("");setJarCom("");setJarPay("cash");}}><div className="j-ic"><Amphora color={j.color} pct={Math.min(sp/300,1)} size={24}/></div><div className="j-nm">{j.name}</div><div className="j-am" style={{color:j.color}}>{fmtN(sp)} zł</div>{spU>0&&<div className="j-am" style={{color:"#6E93D1",fontSize:14}}>{fmtN(spU)} ₴</div>}<span className="j-hb" onClick={e=>{e.stopPropagation();setJarHist(jarHist===j.id?null:j.id);}}>📋</span></button>);})}</div>
@@ -851,6 +891,12 @@ function App(){
         <input type="text" inputMode="decimal" placeholder="Сума, ₴" value={hrnAmt} onChange={e=>setHrnAmt(e.target.value)} className="modal-i" autoFocus/>
         <input type="text" placeholder="Коментар (необовʼязково)" value={hrnCom} onChange={e=>setHrnCom(e.target.value)} className="modal-i2"/>
         <button className="modal-s" onClick={addHrnEntry} disabled={!hrnAmt}>{hrnType==="in"?"+ Додати дохід":"− Записати витрату"}</button>
+      </div></div>}
+      {creditModal&&<div className="modal" onClick={()=>setCreditModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
+        <div className="modal-t">{creditModal==="draw"?"Взяти з кредиту":"Погасити кредит"}</div>
+        <div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginBottom:12}}>{hrnCreditOwed>0?`Зараз винен ${fmtN(hrnCreditOwed)} ₴`:"Кредит зараз не використано"}</div>
+        <input type="text" inputMode="decimal" placeholder="Сума, ₴" value={creditAmt} onChange={e=>setCreditAmt(e.target.value)} className="modal-i" autoFocus/>
+        <button className="modal-s" style={creditModal==="draw"?{background:"#E67E22"}:{background:"#7FAE92"}} onClick={addCredit} disabled={!creditAmt}>{creditModal==="draw"?"+ Взяти":"✓ Погасити"}</button>
       </div></div>}
 
       <div className="nav">{[{id:"main",lb:"Банки"},{id:"goals",lb:"Цілі"},{id:"stats",lb:"Звіт"},{id:"quests",lb:"Квести"}].map(t=><button key={t.id} className={"nav-b"+(tab===t.id?" on":"")} onClick={()=>{setTab(t.id);setJarHist(null);setSelDay(null);setOpenCat(null);}}><div className="nav-ic">{NAV_ICONS[t.id]}</div><div className="nav-lb">{t.lb}</div></button>)}</div>
