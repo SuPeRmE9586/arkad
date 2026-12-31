@@ -270,9 +270,9 @@ function sumA(arr){return Math.round(arr.reduce((s,a)=>s+a.amount,0)*100)/100;}
 // Рахує стан усіх квестів за місяць y/m
 function monthQuests(data,y,m,now){
   const inc=sumA(data.incomes.filter(x=>inMonth(x.date,y,m)));
-  const spent=sumA(data.allocs.filter(x=>x.jarId!=="save"&&x.payFrom!=="hrn"&&inMonth(x.date,y,m)));
+  const spent=sumA(data.allocs.filter(x=>x.jarId!=="save"&&!isHrn(x.payFrom)&&inMonth(x.date,y,m)));
   // Відкладене = внески в цілі + скарбничка (квести за книгою рахуються в zł, гривня не змішується)
-  const gA=[...(data.goalAllocs||[]).filter(x=>x.payFrom!=="hrn"),...data.allocs.filter(x=>x.jarId==="save"&&x.payFrom!=="hrn")];
+  const gA=[...(data.goalAllocs||[]).filter(x=>!isHrn(x.payFrom)),...data.allocs.filter(x=>x.jarId==="save"&&!isHrn(x.payFrom))];
   const saved=sumA(gA.filter(x=>inMonth(x.date,y,m)));
   const cfg=data.questCfg||{};
   const V=(id)=>{const q=MONTH_QUESTS.find(x=>x.id===id);const c=cfg[id]||{};return c.val!=null?c.val:q.val;};
@@ -323,8 +323,9 @@ function fmt(d){return d.getDate().toString().padStart(2,"0")+"."+(d.getMonth()+
 function r2(n){return Math.round(n*100)/100;}
 function parseNum(s){if(!s)return 0;return parseFloat(s.replace(",","."))||0;}
 function fmtN(n){return Number.isInteger(n)?n.toString():n.toFixed(2);}
-function curIcon(pf){return pf==="cash"?"💵":pf==="card"?"💳":"₴";}
-function curUnit(pf){return pf==="hrn"?"₴":"zł";}
+function curIcon(pf){return pf==="cash"?"💵":pf==="card"?"💳":pf==="hrncr"?"🏦":"₴";}
+function curUnit(pf){return pf==="hrn"||pf==="hrncr"?"₴":"zł";}
+function isHrn(pf){return pf==="hrn"||pf==="hrncr";}
 
 const EMPTY={incomes:[],allocs:[],goalAllocs:[],goals:[],xp:0,doneQ:[],transfers:[],monthQ:{},adjusts:[],customQ:[],bills:[],hrn:{incomes:[],spends:[],exchanges:[],credit:[]},v2:true};
 
@@ -368,7 +369,7 @@ function App(){
   const[hrnExchUah,setHrnExchUah]=useState("");
   const[hrnExchPlnAmt,setHrnExchPlnAmt]=useState("");
   const[hrnExchFrom,setHrnExchFrom]=useState("cash");
-  const[creditModal,setCreditModal]=useState(null);
+  const[creditModal,setCreditModal]=useState(false);
   const[creditAmt,setCreditAmt]=useState("");
   const[creditHist,setCreditHist]=useState(false);
   const[undoN,setUndoN]=useState(0);
@@ -456,15 +457,15 @@ function App(){
     const goal=r2((data?data.goalAllocs||[]:[]).filter(a=>a.payFrom===src).reduce((s,a)=>s+a.amount,0));
     return r2(reg+goal);
   }
-  function wAll(jid){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&a.payFrom!=="hrn"&&d>=wS&&d<=wE;}).reduce((s,a)=>s+a.amount,0));}
-  function wAllUah(jid){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&a.payFrom==="hrn"&&d>=wS&&d<=wE;}).reduce((s,a)=>s+a.amount,0));}
+  function wAll(jid){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&!isHrn(a.payFrom)&&d>=wS&&d<=wE;}).reduce((s,a)=>s+a.amount,0));}
+  function wAllUah(jid){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&isHrn(a.payFrom)&&d>=wS&&d<=wE;}).reduce((s,a)=>s+a.amount,0));}
   const allXfers=data?data.transfers||[]:[];
   const allC2C=r2(allXfers.filter(t=>t.dir==="cash2card").reduce((s,t)=>s+t.amount,0));
   const allCC2=r2(allXfers.filter(t=>t.dir==="card2cash").reduce((s,t)=>s+t.amount,0));
   const totalCashInc=r2((data?data.incomes:[]).filter(i=>i.type==="cash").reduce((s,i)=>s+i.amount,0));
   const totalCardInc=r2((data?data.incomes:[]).filter(i=>i.type==="card").reduce((s,i)=>s+i.amount,0));
-  const saveTotal=r2((data?data.allocs:[]).filter(a=>a.jarId==="save"&&a.payFrom!=="hrn").reduce((s,a)=>s+a.amount,0));
-  const saveTotalUah=r2((data?data.allocs:[]).filter(a=>a.jarId==="save"&&a.payFrom==="hrn").reduce((s,a)=>s+a.amount,0));
+  const saveTotal=r2((data?data.allocs:[]).filter(a=>a.jarId==="save"&&!isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));
+  const saveTotalUah=r2((data?data.allocs:[]).filter(a=>a.jarId==="save"&&isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));
   const adjSum=(t)=>r2((data?data.adjusts||[]:[]).filter(a=>a.type===t).reduce((s,a)=>s+a.amount,0));
   // Гривня — та сама валюта, що й zł, просто окрема "кишеня" замість готівки/картки: payFrom==="hrn"
   // на звичайних записах (банки/рахунки/цілі) рахується в гривнях, без конвертації.
@@ -476,12 +477,18 @@ function App(){
   const hrnIncTotal=r2(hrn.incomes.reduce((s,i)=>s+i.amount,0));
   const hrnSpendTotal=r2(hrn.spends.reduce((s,i)=>s+i.amount,0));
   const hrnExchNet=r2(hrn.exchanges.reduce((s,e)=>s+(e.dir==="pln2uah"?e.uahAmount:-e.uahAmount),0));
-  // Кредитний ліміт: окремий "винен" лічильник. "Взяти" додає гроші у власні гривні й у борг,
-  // "Погасити" забирає з власних гривень і зменшує борг — цифри рухаються в парі.
-  const hrnCredit=hrn.credit||[];
-  const hrnCreditNet=r2(hrnCredit.reduce((s,c)=>s+(c.type==="draw"?c.amount:-c.amount),0));
-  const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet-totalAllocFrom("hrn")+hrnCreditNet);
-  const hrnCreditOwed=hrnCreditNet;
+  // Кредитний ліміт — окремий гривневий рахунок. Платиш ним напряму (payFrom:"hrncr") — його
+  // баланс іде в мінус, це і є "скільки винен". Погашення переказує гроші з основної гривні
+  // на кредит, але не більше, ніж фактично винен: усе зверху записується окремо як відсотки,
+  // а не піднімає кредитний рахунок у плюс.
+  const hrnCreditRepays=(hrn.credit||[]).filter(c=>c.principal!=null);
+  const creditSpend=r2(totalAllocFrom("hrncr"));
+  const creditRepayPrincipal=r2(hrnCreditRepays.reduce((s,c)=>s+(c.principal||0),0));
+  const creditBal=r2(creditRepayPrincipal-creditSpend);
+  const hrnCreditOwed=r2(Math.max(0,-creditBal));
+  const hrnCreditInterestTotal=r2(hrnCreditRepays.reduce((s,c)=>s+(c.interest||0),0));
+  const hrnCreditRepayTotal=r2(hrnCreditRepays.reduce((s,c)=>s+(c.amount||0),0));
+  const hrnBal=r2(hrnIncTotal-hrnSpendTotal+hrnExchNet-totalAllocFrom("hrn")-hrnCreditRepayTotal);
   function hrnHistList(){
     const items=[...hrn.incomes.map(i=>({...i,kind:"inc"})),...hrn.spends.map(i=>({...i,kind:"spend"})),...hrn.exchanges.map(i=>({...i,kind:"exch"}))];
     return items.sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
@@ -499,15 +506,16 @@ function App(){
       if(kind==="spend")return{...p,hrn:{...h,spends:h.spends.filter(x=>x.id!==id)}};
       return{...p,hrn:{...h,exchanges:h.exchanges.filter(x=>x.id!==id)}};});
   }
-  function addCredit(){
-    const a=parseNum(creditAmt);if(!a||a<=0||!creditModal)return;
-    const type=creditModal;
+  function repayCredit(){
+    const a=parseNum(creditAmt);if(!a||a<=0)return;
+    const principal=r2(Math.min(a,hrnCreditOwed));
+    const interest=r2(a-principal);
     setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[],credit:[]};const c=h.credit||[];
-      return{...p,hrn:{...h,credit:[...c,{id:Date.now(),type,amount:r2(a),date:new Date().toISOString()}]}};});
-    setCreditAmt("");setCreditModal(null);
-    showT(type==="draw"?`💳 Взято ${fmtN(r2(a))} ₴ з кредиту`:`✓ Погашено ${fmtN(r2(a))} ₴`);
+      return{...p,hrn:{...h,credit:[...c,{id:Date.now(),amount:r2(a),principal,interest,date:new Date().toISOString()}]}};});
+    setCreditAmt("");setCreditModal(false);
+    showT(interest>0?`✓ Погашено ${fmtN(r2(a))} ₴ (з них ${fmtN(interest)} ₴ — відсотки)`:`✓ Погашено ${fmtN(r2(a))} ₴`);
   }
-  function delCredit(id){
+  function delCreditRepay(id){
     setData(p=>{const h=p.hrn||{incomes:[],spends:[],exchanges:[],credit:[]};
       return{...p,hrn:{...h,credit:(h.credit||[]).filter(x=>x.id!==id)}};});
   }
@@ -520,13 +528,13 @@ function App(){
     showT(`↔ ${fmtN(r2(pln))} zł → ${fmtN(r2(uah))} ₴`);
   }
   function mInc(m){return r2((data?data.incomes:[]).filter(i=>{const d=new Date(i.date);return d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,i)=>s+i.amount,0));}
-  function mAllocs(m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId!=="save"&&a.payFrom!=="hrn"&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
-  function mAllocsUah(m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId!=="save"&&a.payFrom==="hrn"&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
-  function mAllocsJar(jid,m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&a.payFrom!=="hrn"&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
-  function mAllocsJarUah(jid,m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&a.payFrom==="hrn"&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
+  function mAllocs(m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId!=="save"&&!isHrn(a.payFrom)&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
+  function mAllocsUah(m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId!=="save"&&isHrn(a.payFrom)&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
+  function mAllocsJar(jid,m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&!isHrn(a.payFrom)&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
+  function mAllocsJarUah(jid,m){return r2((data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&isHrn(a.payFrom)&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).reduce((s,a)=>s+a.amount,0));}
   function mAllocsDetail(jid,m){return(data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return a.jarId===jid&&d.getMonth()===m&&d.getFullYear()===now.getFullYear();}).sort((a,b)=>new Date(b.date)-new Date(a.date));}
-  function goalSaved(gid){return r2((data?data.goalAllocs||[]:[]).filter(a=>a.goalId===gid&&a.payFrom!=="hrn").reduce((s,a)=>s+a.amount,0));}
-  function goalSavedUah(gid){return r2((data?data.goalAllocs||[]:[]).filter(a=>a.goalId===gid&&a.payFrom==="hrn").reduce((s,a)=>s+a.amount,0));}
+  function goalSaved(gid){return r2((data?data.goalAllocs||[]:[]).filter(a=>a.goalId===gid&&!isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));}
+  function goalSavedUah(gid){return r2((data?data.goalAllocs||[]:[]).filter(a=>a.goalId===gid&&isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));}
 
   const curLvl=LEVELS.reduce((a,l)=>((data?data.xp:0)>=l.xp?l:a),LEVELS[0]);
   const nxtLvl=LEVELS.find(l=>l.xp>(data?data.xp:0))||LEVELS[LEVELS.length-1];
@@ -556,7 +564,7 @@ function App(){
   function showT(m){setToast(m);setTimeout(()=>setToast(""),1800);}
 
   function addIncome(){const a=parseNum(incAmt);if(!a||a<=0)return;const nx=doXP(15);setData(p=>({...p,incomes:[...p.incomes,{id:Date.now(),amount:r2(a),type:incType,date:new Date().toISOString()}],xp:nx}));setIncAmt("");setIncModal(false);showT("💵 +"+fmtN(r2(a))+" zł");}
-  const balFor=(pf)=>pf==="cash"?cashBal:pf==="card"?cardBal:hrnBal;
+  const balFor=(pf)=>pf==="cash"?cashBal:pf==="card"?cardBal:pf==="hrncr"?r2(-hrnCreditOwed):hrnBal;
   function allocate(){const a=parseNum(jarAmt);if(!a||a<=0||!jarModal)return;const minus=a>balFor(jarPay);const nx=doXP(10);setData(p=>({...p,allocs:[...p.allocs,{id:Date.now(),jarId:jarModal,amount:r2(a),comment:jarCom,payFrom:jarPay,date:new Date().toISOString()}],xp:nx}));setJarAmt("");setJarCom("");setJarModal(null);showT(minus?"✓ Записано (у мінус)":"✓ В банку!");}
   function allocateGoal(){const a=parseNum(goalAmt);if(!a||a<=0||!goalModal)return;const minus=a>balFor(goalPay);const nx=doXP(15);setData(p=>({...p,goalAllocs:[...(p.goalAllocs||[]),{id:Date.now(),goalId:goalModal,amount:r2(a),payFrom:goalPay,date:new Date().toISOString()}],xp:nx}));setGoalAmt("");setGoalModal(null);showT(minus?"🎯 В ціль (у мінус)":"🎯 В ціль!");}
   function markGoalDone(gid,done=true){setData(p=>({...p,goals:p.goals.map(g=>g.id===gid?{...g,done}:g)}));showT(done?"✅ Ціль виконана!":"↩ Ціль знову активна");}
@@ -666,8 +674,8 @@ function App(){
   const fd=new Date(now.getFullYear(),now.getMonth(),1).getDay();
   const af=fd===0?6:fd-1;
   const dayA=(day)=>(data?data.allocs:[]).filter(a=>{const d=new Date(a.date);return d.getDate()===day&&d.getMonth()===now.getMonth()&&d.getFullYear()===now.getFullYear();});
-  const dayT=(day)=>r2(dayA(day).filter(a=>a.payFrom!=="hrn").reduce((s,a)=>s+a.amount,0));
-  const dayTUah=(day)=>r2(dayA(day).filter(a=>a.payFrom==="hrn").reduce((s,a)=>s+a.amount,0));
+  const dayT=(day)=>r2(dayA(day).filter(a=>!isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));
+  const dayTUah=(day)=>r2(dayA(day).filter(a=>isHrn(a.payFrom)).reduce((s,a)=>s+a.amount,0));
   const jHist=(jid)=>(data?data.allocs:[]).filter(a=>a.jarId===jid).sort((a,b)=>new Date(b.date)-new Date(a.date)).slice(0,30);
   const tip=TIPS[now.getDate()%TIPS.length];
   const availMonths=[];
@@ -755,20 +763,21 @@ function App(){
             </div>}
           </div>
           <div className="sal" style={{borderColor:"#3d2a0e"}}>
-            <div className="sal-h"><span className="sal-l" style={{color:"#E67E22"}}>Кредитний ліміт</span><button className="sal-edit" onClick={()=>setCreditHist(!creditHist)}>{creditHist?"▲":"📋"}</button></div>
+            <div className="sal-h"><span className="sal-l" style={{color:"#E67E22"}}>🏦 Кредитний ліміт</span><button className="sal-edit" onClick={()=>setCreditHist(!creditHist)}>{creditHist?"▲":"📋"}</button></div>
             <div className="sal-big" style={{fontSize:26,color:hrnCreditOwed>0?"#E67E22":"#9c8d70"}}>{hrnCreditOwed>0?`Винен ${fmtN(hrnCreditOwed)} ₴`:"0 ₴"}</div>
+            {hrnCreditInterestTotal>0&&<div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginTop:2}}>з них відсотками переплачено: {fmtN(hrnCreditInterestTotal)} ₴</div>}
             <div className="btn-row">
-              <button className="btn-add" style={{color:"#E67E22",borderColor:"#3d2a0e"}} onClick={()=>{setCreditModal("draw");setCreditAmt("");}}>+ Взяти</button>
-              <button className="btn-xfer" style={{color:"#7FAE92",borderColor:"#2f5c48"}} onClick={()=>{setCreditModal("repay");setCreditAmt("");}}>✓ Погасити</button>
+              <button className="btn-add" style={{color:"#7FAE92",borderColor:"#2f5c48",width:"100%"}} onClick={()=>{setCreditAmt("");setCreditModal(true);}}>✓ Погасити</button>
             </div>
             {creditHist&&<div style={{marginTop:4}}>
-              {hrnCredit.length===0?<div className="emp">Поки пусто</div>:[...hrnCredit].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(c=>(
+              {hrnCreditRepays.length===0?<div className="emp">Поки пусто</div>:[...hrnCreditRepays].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(c=>(
                 <div key={c.id} className="hist-r">
                   <div>
-                    <div className="hist-a">{c.type==="draw"?<span style={{color:"#E67E22"}}>{`+${fmtN(c.amount)} ₴ (взято)`}</span>:<span style={{color:"#7FAE92"}}>{`-${fmtN(c.amount)} ₴ (погашено)`}</span>}</div>
+                    <div className="hist-a"><span style={{color:"#7FAE92"}}>{`− ${fmtN(c.amount)} ₴ (погашено)`}</span></div>
+                    {c.interest>0&&<div className="hist-c">з них {fmtN(c.interest)} ₴ — відсотки</div>}
                     <div className="hist-d">{new Date(c.date).toLocaleDateString("uk-UA",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div>
                   </div>
-                  <button className="del" onClick={()=>delCredit(c.id)}>🗑️</button>
+                  <button className="del" onClick={()=>delCreditRepay(c.id)}>🗑️</button>
                 </div>
               ))}
             </div>}
@@ -795,7 +804,9 @@ function App(){
 
         {tab==="stats"&&<>
           <div className="month-tabs">{(availMonths.length>0?availMonths:[now.getMonth()]).map(m=>(<button key={m} className={"month-tab"+(statMonth===m?" on":"")} onClick={()=>setStatMonth(m)}>{MN[m]}</button>))}</div>
-          <div className="sc"><div className="sc-t">{MN[statMonth]} {now.getFullYear()}</div><div className="sc-g"><div style={{textAlign:"center"}}><div className="sc-v">{fmtN(mInc(statMonth))} zł</div><div className="sc-l">Дохід</div></div><div style={{textAlign:"center"}}><div className="sc-v" style={{color:"#F0825C"}}>{fmtN(mAllocs(statMonth))} zł</div>{mAllocsUah(statMonth)>0&&<div style={{fontSize:15,color:"#6E93D1",fontWeight:800,marginTop:2}}>{fmtN(mAllocsUah(statMonth))} ₴</div>}<div className="sc-l">Витрати</div></div><div style={{textAlign:"center"}}><div className="sc-v" style={{color:"#7FAE92"}}>{fmtN(r2(mInc(statMonth)-mAllocs(statMonth)))} zł</div><div className="sc-l">Залишок</div></div></div></div>
+          <div className="sc"><div className="sc-t">{MN[statMonth]} {now.getFullYear()}</div><div className="sc-g"><div style={{textAlign:"center"}}><div className="sc-v">{fmtN(mInc(statMonth))} zł</div><div className="sc-l">Дохід</div></div><div style={{textAlign:"center"}}><div className="sc-v" style={{color:"#F0825C"}}>{fmtN(mAllocs(statMonth))} zł</div>{mAllocsUah(statMonth)>0&&<div style={{fontSize:15,color:"#6E93D1",fontWeight:800,marginTop:2}}>{fmtN(mAllocsUah(statMonth))} ₴</div>}<div className="sc-l">Витрати</div></div><div style={{textAlign:"center"}}><div className="sc-v" style={{color:"#7FAE92"}}>{fmtN(r2(mInc(statMonth)-mAllocs(statMonth)))} zł</div><div className="sc-l">Залишок</div></div></div>
+            {(()=>{const mInt=r2(hrnCreditRepays.filter(c=>inMonth(c.date,now.getFullYear(),statMonth)).reduce((s,c)=>s+(c.interest||0),0));return mInt>0&&<div style={{textAlign:"center",marginTop:10,fontSize:13,color:"#E67E22"}}>🏦 Відсотки по кредиту: {fmtN(mInt)} ₴</div>;})()}
+          </div>
           <div className="sec">По банках</div>
           {JARS.map(j=>{const m=mAllocsJar(j.id,statMonth);const mU=mAllocsJarUah(j.id,statMonth);const details=mAllocsDetail(j.id,statMonth);const isOpen=openCat===j.id;return(<div key={j.id}><div className="cat-row" onClick={()=>setOpenCat(isOpen?null:j.id)}><div style={{display:"flex",justifyContent:"space-between",marginBottom:4}}><span style={{fontSize:14}}>{j.emoji} {j.name} <span style={{fontSize:11,color:"#9c8d70"}}>{isOpen?"▲":"▼"}</span></span><span style={{color:j.color,fontSize:14,fontWeight:700}}>{fmtN(m)} zł{mU>0&&<span style={{color:"#6E93D1",fontSize:14,fontWeight:800,marginLeft:6}}>+{fmtN(mU)} ₴</span>}</span></div><div className="mb"><div className="mbf" style={{width:Math.min(m/100*10,100)+"%",backgroundColor:j.color}}/></div></div>{isOpen&&<div className="cat-detail">{details.length===0?<div className="emp">Немає записів</div>:details.map(a=>(<div key={a.id} className="cat-detail-r"><div><div style={{fontSize:13,fontWeight:600}}>{curIcon(a.payFrom)} {fmtN(a.amount)} {curUnit(a.payFrom)}</div>{a.comment&&<div style={{fontSize:11,color:"#9c8d70",marginTop:2}}>{a.comment}</div>}<div style={{fontSize:10,color:"#9c8d70",marginTop:2}}>{new Date(a.date).toLocaleDateString("uk-UA",{day:"numeric",month:"long"})}</div></div><button className="del" onClick={()=>delAlloc(a.id)}>🗑️</button></div>))}</div>}</div>);})}
           <div className="sec" style={{marginTop:16}}>Цілі — загальний прогрес</div>
@@ -853,8 +864,8 @@ function App(){
       </div></div>}
       {pinModal&&<div className="modal" onClick={()=>setPinModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">🔒 PIN для збереження</div><div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginBottom:12}}>Вводиться один раз на цьому пристрої</div><input type="password" placeholder="PIN" value={pinInput} onChange={e=>setPinInput(e.target.value)} onKeyDown={e=>{if(e.key==="Enter")submitPin();}} className="modal-i" autoFocus/><button className="modal-s" onClick={submitPin} disabled={!pinInput.trim()}>Зберегти</button></div></div>}
       {incModal&&<div className="modal" onClick={()=>setIncModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">Додати дохід</div><div className="tbtn-r">{[{id:"cash",l:"💵 Готівка"},{id:"card",l:"💳 Карта"}].map(t=><button key={t.id} className={"tbtn"+(incType===t.id?" on":"")} onClick={()=>setIncType(t.id)}>{t.l}</button>)}</div><input type="text" inputMode="decimal" placeholder="Сума" value={incAmt} onChange={e=>setIncAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,500,1000,1300,1500].map(a=><button key={a} className="qk" onClick={()=>setIncAmt(String(a))}>{a}</button>)}</div><button className="modal-s" onClick={addIncome} disabled={!incAmt}>Додати</button></div></div>}
-      {jarModal&&<div className="modal" onClick={()=>setJarModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div style={{fontSize:36,textAlign:"center"}}>{ALL_JARS.find(j=>j.id===jarModal)?.emoji}</div><div className="modal-t">{ALL_JARS.find(j=>j.id===jarModal)?.name}</div>{jarModal==="couple"&&<input type="text" placeholder="На що? Продукти, заклад, таксі…" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2" autoFocus/>}<div className="pay-label">Чим платиш?</div><div className="tbtn-r"><button className={"tbtn"+(jarPay==="cash"?" on":"")} onClick={()=>setJarPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(jarPay==="card"?" on":"")} onClick={()=>setJarPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(jarPay==="hrn"?" on":"")} onClick={()=>setJarPay("hrn")}>₴ ({fmtN(hrnBal)})</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={jarAmt} onChange={e=>setJarAmt(e.target.value)} className="modal-i" autoFocus={jarModal!=="couple"}/><div className="qk-r">{[10,20,50,100,200,500].map(a=><button key={a} className="qk" onClick={()=>setJarAmt(String(a))}>{a}</button>)}</div>{jarModal!=="couple"&&<input type="text" placeholder="Коментар" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2"/>}<button className="modal-s" onClick={allocate} disabled={!jarAmt}>{jarModal==="save"?"🏺 Відкласти":"В банку"}</button></div></div>}
-      {goalModal&&<div className="modal" onClick={()=>setGoalModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const g=goals.find(x=>x.id===goalModal);return(<><div style={{fontSize:36,textAlign:"center"}}>{g?.emoji}</div><div className="modal-t">{g?.name}</div><div style={{textAlign:"center",fontSize:13,color:"#9c8d70",marginBottom:12}}>{fmtN(goalSaved(goalModal))} / {g?.target} zł{goalSavedUah(goalModal)>0&&` +${fmtN(goalSavedUah(goalModal))}₴`}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r"><button className={"tbtn"+(goalPay==="cash"?" on":"")} onClick={()=>setGoalPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(goalPay==="card"?" on":"")} onClick={()=>setGoalPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(goalPay==="hrn"?" on":"")} onClick={()=>setGoalPay("hrn")}>₴ ({fmtN(hrnBal)})</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={goalAmt} onChange={e=>setGoalAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,400,g?.target].filter(Boolean).map(a=><button key={a} className="qk" onClick={()=>setGoalAmt(String(a))}>{a}</button>)}</div><button className="modal-s orange" onClick={allocateGoal} disabled={!goalAmt}>🎯 Поповнити ціль</button></>);})()}</div></div>}
+      {jarModal&&<div className="modal" onClick={()=>setJarModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div style={{fontSize:36,textAlign:"center"}}>{ALL_JARS.find(j=>j.id===jarModal)?.emoji}</div><div className="modal-t">{ALL_JARS.find(j=>j.id===jarModal)?.name}</div>{jarModal==="couple"&&<input type="text" placeholder="На що? Продукти, заклад, таксі…" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2" autoFocus/>}<div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(jarPay==="cash"?" on":"")} onClick={()=>setJarPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(jarPay==="card"?" on":"")} onClick={()=>setJarPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(jarPay==="hrn"?" on":"")} onClick={()=>setJarPay("hrn")}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(jarPay==="hrncr"?" on":"")} onClick={()=>setJarPay("hrncr")}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={jarAmt} onChange={e=>setJarAmt(e.target.value)} className="modal-i" autoFocus={jarModal!=="couple"}/><div className="qk-r">{[10,20,50,100,200,500].map(a=><button key={a} className="qk" onClick={()=>setJarAmt(String(a))}>{a}</button>)}</div>{jarModal!=="couple"&&<input type="text" placeholder="Коментар" value={jarCom} onChange={e=>setJarCom(e.target.value)} className="modal-i2"/>}<button className="modal-s" onClick={allocate} disabled={!jarAmt}>{jarModal==="save"?"🏺 Відкласти":"В банку"}</button></div></div>}
+      {goalModal&&<div className="modal" onClick={()=>setGoalModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const g=goals.find(x=>x.id===goalModal);return(<><div style={{fontSize:36,textAlign:"center"}}>{g?.emoji}</div><div className="modal-t">{g?.name}</div><div style={{textAlign:"center",fontSize:13,color:"#9c8d70",marginBottom:12}}>{fmtN(goalSaved(goalModal))} / {g?.target} zł{goalSavedUah(goalModal)>0&&` +${fmtN(goalSavedUah(goalModal))}₴`}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(goalPay==="cash"?" on":"")} onClick={()=>setGoalPay("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(goalPay==="card"?" on":"")} onClick={()=>setGoalPay("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(goalPay==="hrn"?" on":"")} onClick={()=>setGoalPay("hrn")}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(goalPay==="hrncr"?" on":"")} onClick={()=>setGoalPay("hrncr")}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder="Сума" value={goalAmt} onChange={e=>setGoalAmt(e.target.value)} className="modal-i" autoFocus/><div className="qk-r">{[100,200,400,g?.target].filter(Boolean).map(a=><button key={a} className="qk" onClick={()=>setGoalAmt(String(a))}>{a}</button>)}</div><button className="modal-s orange" onClick={allocateGoal} disabled={!goalAmt}>🎯 Поповнити ціль</button></>);})()}</div></div>}
       {xferModal&&<div className="modal" onClick={()=>setXferModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}><div className="modal-t">Переказ</div>
         <div className="tbtn-r"><button className={"tbtn"+(xferDir==="cash2card"?" on":"")} onClick={()=>setXferDir("cash2card")}>💵→💳</button><button className={"tbtn"+(xferDir==="card2cash"?" on":"")} onClick={()=>setXferDir("card2cash")}>💳→💵</button><button className={"tbtn"+(xferDir==="hrn"?" on":"")} onClick={()=>setXferDir("hrn")}>zł→₴</button></div>
         {xferDir==="hrn"?<>
@@ -884,7 +895,7 @@ function App(){
         <button className="modal-s orange" onClick={saveBill} disabled={!billEdit.name.trim()}>{billEdit.id?"Зберегти":"📜 Додати платіж"}</button>
         {billEdit.id&&<button className="btn-del" onClick={()=>deleteBill(billEdit.id)}>🗑️ Видалити платіж</button>}
       </div></div>}
-      {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r"><button className={"tbtn"+(billPayFrom==="cash"?" on":"")} onClick={()=>setBillPayFrom("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(billPayFrom==="card"?" on":"")} onClick={()=>setBillPayFrom("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(billPayFrom==="hrn"?" on":"")} onClick={()=>{setBillPayFrom("hrn");setBillPayAmt("");}}>₴ ({fmtN(hrnBal)})</button></div><input type="text" inputMode="decimal" placeholder={"Сума, "+curUnit(billPayFrom)} value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
+      {billPay&&<div className="modal" onClick={()=>setBillPay(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>{(()=>{const b=(data.bills||[]).find(x=>x.id===billPay);return(<><div style={{fontSize:36,textAlign:"center"}}>{b?.recurring?"🔁":"📜"}</div><div className="modal-t">{b?.name}</div><div className="pay-label">Чим платиш?</div><div className="tbtn-r" style={{flexWrap:"wrap"}}><button className={"tbtn"+(billPayFrom==="cash"?" on":"")} onClick={()=>setBillPayFrom("cash")}>💵 ({fmtN(cashBal)})</button><button className={"tbtn"+(billPayFrom==="card"?" on":"")} onClick={()=>setBillPayFrom("card")}>💳 ({fmtN(cardBal)})</button><button className={"tbtn"+(billPayFrom==="hrn"?" on":"")} onClick={()=>{setBillPayFrom("hrn");setBillPayAmt("");}}>₴ ({fmtN(hrnBal)})</button><button className={"tbtn"+(billPayFrom==="hrncr"?" on":"")} onClick={()=>{setBillPayFrom("hrncr");setBillPayAmt("");}}>🏦 Кредит</button></div><input type="text" inputMode="decimal" placeholder={"Сума, "+curUnit(billPayFrom)} value={billPayAmt} onChange={e=>setBillPayAmt(e.target.value)} className="modal-i" autoFocus/><button className="modal-s orange" onClick={payBill} disabled={!billPayAmt}>✓ Оплатити</button></>);})()}</div></div>}
       {hrnModal&&<div className="modal" onClick={()=>setHrnModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
         <div className="modal-t">₴ Гривні</div>
         <div className="tbtn-r"><button className={"tbtn"+(hrnType==="in"?" on":"")} onClick={()=>setHrnType("in")}>+ Дохід</button><button className={"tbtn"+(hrnType==="out"?" on":"")} onClick={()=>setHrnType("out")}>− Витрата</button></div>
@@ -892,11 +903,12 @@ function App(){
         <input type="text" placeholder="Коментар (необовʼязково)" value={hrnCom} onChange={e=>setHrnCom(e.target.value)} className="modal-i2"/>
         <button className="modal-s" onClick={addHrnEntry} disabled={!hrnAmt}>{hrnType==="in"?"+ Додати дохід":"− Записати витрату"}</button>
       </div></div>}
-      {creditModal&&<div className="modal" onClick={()=>setCreditModal(null)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
-        <div className="modal-t">{creditModal==="draw"?"Взяти з кредиту":"Погасити кредит"}</div>
-        <div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginBottom:12}}>{hrnCreditOwed>0?`Зараз винен ${fmtN(hrnCreditOwed)} ₴`:"Кредит зараз не використано"}</div>
+      {creditModal&&<div className="modal" onClick={()=>setCreditModal(false)}><div className="modal-c" onClick={e=>e.stopPropagation()}>
+        <div className="modal-t">Погасити кредит</div>
+        <div style={{textAlign:"center",fontSize:12,color:"#9c8d70",marginBottom:12}}>{hrnCreditOwed>0?`Зараз винен ${fmtN(hrnCreditOwed)} ₴`:"Борг зараз 0 ₴ — усе зверху піде як відсотки"}</div>
         <input type="text" inputMode="decimal" placeholder="Сума, ₴" value={creditAmt} onChange={e=>setCreditAmt(e.target.value)} className="modal-i" autoFocus/>
-        <button className="modal-s" style={creditModal==="draw"?{background:"#E67E22"}:{background:"#7FAE92"}} onClick={addCredit} disabled={!creditAmt}>{creditModal==="draw"?"+ Взяти":"✓ Погасити"}</button>
+        {(()=>{const a=parseNum(creditAmt);if(!a||a<=0)return null;const pr=r2(Math.min(a,hrnCreditOwed));const it=r2(a-pr);if(it<=0)return null;return(<div style={{textAlign:"center",fontSize:12,color:"#E67E22",marginTop:8}}>{`з них ${fmtN(pr)} ₴ — на борг, ${fmtN(it)} ₴ — відсотки`}</div>);})()}
+        <button className="modal-s" style={{background:"#7FAE92"}} onClick={repayCredit} disabled={!creditAmt}>✓ Погасити</button>
       </div></div>}
 
       <div className="nav">{[{id:"main",lb:"Банки"},{id:"goals",lb:"Цілі"},{id:"stats",lb:"Звіт"},{id:"quests",lb:"Квести"}].map(t=><button key={t.id} className={"nav-b"+(tab===t.id?" on":"")} onClick={()=>{setTab(t.id);setJarHist(null);setSelDay(null);setOpenCat(null);}}><div className="nav-ic">{NAV_ICONS[t.id]}</div><div className="nav-lb">{t.lb}</div></button>)}</div>
