@@ -762,7 +762,7 @@ function App(){
             <div className="sal-big" style={{fontSize:30,color:hrnBal<0?"#F0825C":hrnBal===0?"#9c8d70":"#6E93D1"}}>{fmtN(hrnBal)} ₴</div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginTop:10,padding:"8px 10px",background:"rgba(230,126,34,.08)",borderRadius:10,border:"1px solid #3d2a0e"}}>
               <span style={{fontSize:13,color:"#E67E22",fontWeight:700}}>🏦 Кредит{hrnCreditOwed>0?`: -${fmtN(hrnCreditOwed)} ₴`:": 0 ₴"}</span>
-              <button style={{background:"#7FAE92",color:"#15110A",border:"none",borderRadius:14,padding:"5px 12px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}} onClick={()=>{setCreditAmt("");setCreditModal(true);}}>Погасити</button>
+              {hrnCreditOwed>0&&<button style={{background:"#7FAE92",color:"#15110A",border:"none",borderRadius:14,padding:"5px 12px",fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit"}} onClick={()=>{setCreditAmt("");setCreditModal(true);}}>Погасити</button>}
             </div>
             {hrnCreditInterestTotal>0&&<div style={{textAlign:"center",fontSize:11,color:"#9c8d70",marginTop:4}}>з них відсотками переплачено: {fmtN(hrnCreditInterestTotal)} ₴</div>}
             <div className="btn-row" style={{marginTop:10}}>
